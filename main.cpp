@@ -8,7 +8,7 @@
 using namespace std;
 
 class Hero {
-protected:
+private:
     string name;
     int HP ;
     int maxHP ;
