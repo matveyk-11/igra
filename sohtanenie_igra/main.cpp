@@ -137,42 +137,41 @@ string trim(string value) {
     return value.substr(first, last - first + 1);
 }
 
-string getJsonValue(const string& line, const string& key) {
+string getJsonValue(const string& json, const string& key) {
     string quotedKey = "\"" + key + "\"";
-    size_t keyPosition = line.find(quotedKey);
+    size_t keyPosition = json.find(quotedKey);
     if (keyPosition == string::npos) {
         return "";
     }
 
-    size_t colonPosition = line.find(':', keyPosition + quotedKey.length());
+    size_t colonPosition = json.find(':', keyPosition + quotedKey.length());
     if (colonPosition == string::npos) {
         return "";
     }
 
     size_t valueStart = colonPosition + 1;
-    size_t valueEnd = line.find(',', valueStart);
+    size_t valueEnd = json.find(',', valueStart);
     if (valueEnd == string::npos) {
-        valueEnd = line.find('}', valueStart);
+        valueEnd = json.find('}', valueStart);
     }
     if (valueEnd == string::npos) {
-        valueEnd = line.length();
+        valueEnd = json.length();
     }
 
-    return trim(line.substr(valueStart, valueEnd - valueStart));
+    return trim(json.substr(valueStart, valueEnd - valueStart));
 }
 
-bool parseJsonInt(const string& value, int& result) {
+bool getJsonInt(const string& json, const string& key, int& result) {
+    string value = getJsonValue(json, key);
+    if (value.empty()) return false;
+
     stringstream input(value);
     char extraSymbol;
-
-    if (!(input >> result) || (input >> extraSymbol)) {
-        return false;
-    }
-
-    return true;
+    return (input >> result) && !(input >> extraSymbol);
 }
 
-bool parseJsonBool(const string& value, bool& result) {
+bool getJsonBool(const string& json, const string& key, bool& result) {
+    string value = getJsonValue(json, key);
     if (value == "true") {
         result = true;
         return true;
@@ -212,63 +211,20 @@ bool loadGame(GameSave& save, Hero* characters[], int count) {
         return false;
     }
 
-    GameSave loaded;
-    bool hasPlayerIndex = false;
-    bool hasOpponentIndex = false;
-    bool hasPlayerHP = false;
-    bool hasOpponentHP = false;
-    bool hasPlayerDefending = false;
-    bool hasOpponentDefending = false;
-    bool hasRound = false;
+    string json;
     string line;
-
     while (getline(file, line)) {
-        string value = getJsonValue(line, "playerIndex");
-        if (!value.empty()) {
-            if (!parseJsonInt(value, loaded.playerIndex)) return false;
-            hasPlayerIndex = true;
-        }
-
-        value = getJsonValue(line, "opponentIndex");
-        if (!value.empty()) {
-            if (!parseJsonInt(value, loaded.opponentIndex)) return false;
-            hasOpponentIndex = true;
-        }
-
-        value = getJsonValue(line, "playerHP");
-        if (!value.empty()) {
-            if (!parseJsonInt(value, loaded.playerHP)) return false;
-            hasPlayerHP = true;
-        }
-
-        value = getJsonValue(line, "opponentHP");
-        if (!value.empty()) {
-            if (!parseJsonInt(value, loaded.opponentHP)) return false;
-            hasOpponentHP = true;
-        }
-
-        value = getJsonValue(line, "playerDefending");
-        if (!value.empty()) {
-            if (!parseJsonBool(value, loaded.playerDefending)) return false;
-            hasPlayerDefending = true;
-        }
-
-        value = getJsonValue(line, "opponentDefending");
-        if (!value.empty()) {
-            if (!parseJsonBool(value, loaded.opponentDefending)) return false;
-            hasOpponentDefending = true;
-        }
-
-        value = getJsonValue(line, "round");
-        if (!value.empty()) {
-            if (!parseJsonInt(value, loaded.round)) return false;
-            hasRound = true;
-        }
+        json += line;
     }
 
-    if (!hasPlayerIndex || !hasOpponentIndex || !hasPlayerHP ||
-        !hasOpponentHP || !hasPlayerDefending || !hasOpponentDefending ||
-        !hasRound) {
+    GameSave loaded;
+    if (!getJsonInt(json, "playerIndex", loaded.playerIndex) ||
+        !getJsonInt(json, "opponentIndex", loaded.opponentIndex) ||
+        !getJsonInt(json, "playerHP", loaded.playerHP) ||
+        !getJsonInt(json, "opponentHP", loaded.opponentHP) ||
+        !getJsonBool(json, "playerDefending", loaded.playerDefending) ||
+        !getJsonBool(json, "opponentDefending", loaded.opponentDefending) ||
+        !getJsonInt(json, "round", loaded.round)) {
         return false;
     }
 
@@ -286,10 +242,8 @@ bool loadGame(GameSave& save, Hero* characters[], int count) {
         characters[i]->reset();
     }
 
-    characters[loaded.playerIndex]->setState(loaded.playerHP,
-                                               loaded.playerDefending);
-    characters[loaded.opponentIndex]->setState(loaded.opponentHP,
-                                                 loaded.opponentDefending);
+    characters[loaded.playerIndex]->setState(loaded.playerHP, loaded.playerDefending);
+    characters[loaded.opponentIndex]->setState(loaded.opponentHP, loaded.opponentDefending);
     save = loaded;
     return true;
 }
