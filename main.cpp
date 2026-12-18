@@ -1,4 +1,5 @@
 #include <iostream>
+#include <fstream>
 #include <string>
 #include <sstream>
 #include <clocale>
@@ -38,6 +39,24 @@ public:
 
     int getHP() const {
         return HP;
+    }
+
+    int getMaxHP() const {
+        return maxHP;
+    }
+
+    bool isDefending() const {
+        return Defend;
+    }
+
+    bool setState(int currentHP, bool defending) {
+        if (currentHP < 0 || currentHP > maxHP) {
+            return false;
+        }
+
+        HP = currentHP;
+        Defend = defending;
+        return true;
     }
 
     bool isAlive() const {
@@ -98,6 +117,183 @@ public:
     mage() : Hero("Маг", 75, 22, 2) {}
 };
 
+struct GameSave {
+    int playerIndex;
+    int opponentIndex;
+    int playerHP;
+    int opponentHP;
+    bool playerDefending;
+    bool opponentDefending;
+    int round;
+};
+
+string trim(string value) {
+    size_t first = value.find_first_not_of(" \t\r\n");
+    if (first == string::npos) {
+        return "";
+    }
+
+    size_t last = value.find_last_not_of(" \t\r\n");
+    return value.substr(first, last - first + 1);
+}
+
+string getJsonValue(const string& line, const string& key) {
+    string quotedKey = "\"" + key + "\"";
+    size_t keyPosition = line.find(quotedKey);
+    if (keyPosition == string::npos) {
+        return "";
+    }
+
+    size_t colonPosition = line.find(':', keyPosition + quotedKey.length());
+    if (colonPosition == string::npos) {
+        return "";
+    }
+
+    size_t valueStart = colonPosition + 1;
+    size_t valueEnd = line.find(',', valueStart);
+    if (valueEnd == string::npos) {
+        valueEnd = line.find('}', valueStart);
+    }
+    if (valueEnd == string::npos) {
+        valueEnd = line.length();
+    }
+
+    return trim(line.substr(valueStart, valueEnd - valueStart));
+}
+
+bool parseJsonInt(const string& value, int& result) {
+    stringstream input(value);
+    char extraSymbol;
+
+    if (!(input >> result) || (input >> extraSymbol)) {
+        return false;
+    }
+
+    return true;
+}
+
+bool parseJsonBool(const string& value, bool& result) {
+    if (value == "true") {
+        result = true;
+        return true;
+    }
+    if (value == "false") {
+        result = false;
+        return true;
+    }
+    return false;
+}
+
+bool saveGame(int playerIndex, int opponentIndex, Hero* player,
+              Hero* opponent, int round) {
+    ofstream file("save.json");
+    if (!file) {
+        return false;
+    }
+
+    file << "{\n";
+    file << "  \"playerIndex\": " << playerIndex << ",\n";
+    file << "  \"opponentIndex\": " << opponentIndex << ",\n";
+    file << "  \"playerHP\": " << player->getHP() << ",\n";
+    file << "  \"opponentHP\": " << opponent->getHP() << ",\n";
+    file << "  \"playerDefending\": "
+         << (player->isDefending() ? "true" : "false") << ",\n";
+    file << "  \"opponentDefending\": "
+         << (opponent->isDefending() ? "true" : "false") << ",\n";
+    file << "  \"round\": " << round << "\n";
+    file << "}\n";
+
+    return file.good();
+}
+
+bool loadGame(GameSave& save, Hero* characters[], int count) {
+    ifstream file("save.json");
+    if (!file) {
+        return false;
+    }
+
+    GameSave loaded;
+    bool hasPlayerIndex = false;
+    bool hasOpponentIndex = false;
+    bool hasPlayerHP = false;
+    bool hasOpponentHP = false;
+    bool hasPlayerDefending = false;
+    bool hasOpponentDefending = false;
+    bool hasRound = false;
+    string line;
+
+    while (getline(file, line)) {
+        string value = getJsonValue(line, "playerIndex");
+        if (!value.empty()) {
+            if (!parseJsonInt(value, loaded.playerIndex)) return false;
+            hasPlayerIndex = true;
+        }
+
+        value = getJsonValue(line, "opponentIndex");
+        if (!value.empty()) {
+            if (!parseJsonInt(value, loaded.opponentIndex)) return false;
+            hasOpponentIndex = true;
+        }
+
+        value = getJsonValue(line, "playerHP");
+        if (!value.empty()) {
+            if (!parseJsonInt(value, loaded.playerHP)) return false;
+            hasPlayerHP = true;
+        }
+
+        value = getJsonValue(line, "opponentHP");
+        if (!value.empty()) {
+            if (!parseJsonInt(value, loaded.opponentHP)) return false;
+            hasOpponentHP = true;
+        }
+
+        value = getJsonValue(line, "playerDefending");
+        if (!value.empty()) {
+            if (!parseJsonBool(value, loaded.playerDefending)) return false;
+            hasPlayerDefending = true;
+        }
+
+        value = getJsonValue(line, "opponentDefending");
+        if (!value.empty()) {
+            if (!parseJsonBool(value, loaded.opponentDefending)) return false;
+            hasOpponentDefending = true;
+        }
+
+        value = getJsonValue(line, "round");
+        if (!value.empty()) {
+            if (!parseJsonInt(value, loaded.round)) return false;
+            hasRound = true;
+        }
+    }
+
+    if (!hasPlayerIndex || !hasOpponentIndex || !hasPlayerHP ||
+        !hasOpponentHP || !hasPlayerDefending || !hasOpponentDefending ||
+        !hasRound) {
+        return false;
+    }
+
+    if (loaded.playerIndex < 0 || loaded.playerIndex >= count ||
+        loaded.opponentIndex < 0 || loaded.opponentIndex >= count ||
+        loaded.playerIndex == loaded.opponentIndex || loaded.round < 1 ||
+        loaded.playerHP < 1 ||
+        loaded.playerHP > characters[loaded.playerIndex]->getMaxHP() ||
+        loaded.opponentHP < 1 ||
+        loaded.opponentHP > characters[loaded.opponentIndex]->getMaxHP()) {
+        return false;
+    }
+
+    for (int i = 0; i < count; i++) {
+        characters[i]->reset();
+    }
+
+    characters[loaded.playerIndex]->setState(loaded.playerHP,
+                                               loaded.playerDefending);
+    characters[loaded.opponentIndex]->setState(loaded.opponentHP,
+                                                 loaded.opponentDefending);
+    save = loaded;
+    return true;
+}
+
 int readNumber(int minimum, int maximum) {
     while (true) {
         string line;
@@ -132,20 +328,56 @@ void showHeros(Hero* Heros[], int count) {
     }
 }
 
-void fight(Hero* player, Hero* opponent) {
-    int round = 1;
+void fight(Hero* characters[], int count, int& playerIndex,
+           int& opponentIndex, int& round) {
+    Hero* player = characters[playerIndex];
+    Hero* opponent = characters[opponentIndex];
 
     cout << "\nБой начинается: " << player->getName() << " против "
          << opponent->getName() << "!\n";
 
-    while (player->isAlive() && opponent->isAlive()) {
+    while (true) {
+        player = characters[playerIndex];
+        opponent = characters[opponentIndex];
+
+        if (!player->isAlive() || !opponent->isAlive()) {
+            break;
+        }
+
         cout << "\nРаунд " << round << " \n";
         cout << player->getName() << " HP: " << player->getHP()
              << " | " << opponent->getName() << " HP: "
              << opponent->getHP() << "\n";
-        cout << "Выберите действие: 1. атака, 2. защита: ";
+        cout << "Выберите действие:\n";
+        cout << "1. Атака\n";
+        cout << "2. Защита\n";
+        cout << "3. Сохранить игру\n";
+        cout << "4. Загрузить игру\n";
+        cout << "Ваш выбор: ";
 
-        int action = readNumber(1, 2);
+        int action = readNumber(1, 4);
+
+        if (action == 3) {
+            if (saveGame(playerIndex, opponentIndex, player, opponent, round)) {
+                cout << "Игра сохранена в файл save.json.\n";
+            } else {
+                cout << "Не удалось сохранить игру.\n";
+            }
+            continue;
+        }
+
+        if (action == 4) {
+            GameSave loaded;
+            if (loadGame(loaded, characters, count)) {
+                playerIndex = loaded.playerIndex;
+                opponentIndex = loaded.opponentIndex;
+                round = loaded.round;
+                cout << "Сохранение загружено из файла save.json.\n";
+            } else {
+                cout << "Не удалось загрузить сохранение. Проверьте файл save.json.\n";
+            }
+            continue;
+        }
 
         if (action == 1) {
             cout << player->getName() << " атакует!\n";
@@ -189,43 +421,60 @@ int main() {
 
     while (true) {
         cout << "\nГлавное меню\n";
-        cout << "1. выбрать героя и начать бой\n";
+        cout << "1. Начать новый бой\n";
+        cout << "2. Загрузить сохранённый бой\n";
         cout << "0. выход\n";
         cout << "Ваш выбор: ";
-        int menuChoice = readNumber(0, 1);
+        int menuChoice = readNumber(0, 2);
 
         if (menuChoice == 0) {
             cout << "Спасибо за игру!\n";
             break;
         }
 
-        cout << "\nВыберите своего героя:\n";
-        showHeros(characters, characterCount);
-        cout << "Ваш выбор: ";
-        int playerChoice = readNumber(1, characterCount) - 1;
-
-        cout << "\nВыберите соперника:\n";
-        for (int i = 0; i < characterCount; i++) {
-            if (i != playerChoice) {
-                characters[i]->info(i + 1);
-            }
-        }
-
+        int playerChoice;
         int opponentChoice;
-        while (true) {
+        int round = 1;
+
+        if (menuChoice == 1) {
+            cout << "\nВыберите своего героя:\n";
+            showHeros(characters, characterCount);
             cout << "Ваш выбор: ";
-            opponentChoice = readNumber(1, characterCount) - 1;
-            if (opponentChoice != playerChoice) {
-                break;
+            playerChoice = readNumber(1, characterCount) - 1;
+
+            cout << "\nВыберите соперника:\n";
+            for (int i = 0; i < characterCount; i++) {
+                if (i != playerChoice) {
+                    characters[i]->info(i + 1);
+                }
             }
-            cout << "Нельзя выбрать своего героя. Выберите другого соперника.\n";
+
+            while (true) {
+                cout << "Ваш выбор: ";
+                opponentChoice = readNumber(1, characterCount) - 1;
+                if (opponentChoice != playerChoice) {
+                    break;
+                }
+                cout << "Нельзя выбрать своего героя. Выберите другого соперника.\n";
+            }
+
+            for (int i = 0; i < characterCount; i++) {
+                characters[i]->reset();
+            }
+        } else {
+            GameSave loaded;
+            if (!loadGame(loaded, characters, characterCount)) {
+                cout << "Не удалось загрузить сохранение. Проверьте файл save.json.\n";
+                continue;
+            }
+
+            playerChoice = loaded.playerIndex;
+            opponentChoice = loaded.opponentIndex;
+            round = loaded.round;
+            cout << "Сохранение загружено из файла save.json.\n";
         }
 
-        for (int i = 0; i < characterCount; i++) {
-            characters[i]->reset();
-        }
-
-        fight(characters[playerChoice], characters[opponentChoice]);
+        fight(characters, characterCount, playerChoice, opponentChoice, round);
 
         if (!characters[playerChoice]->isAlive()) {
             break;
